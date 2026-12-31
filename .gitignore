@@ -30,3 +30,7 @@ terraform.rc
 .vscode/
 *.swp
 *.swo
+
+ansible/inventory.ini
+ansible/vars.yml
+outputs.txt

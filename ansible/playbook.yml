@@ -1,0 +1,88 @@
+---
+- name: Provision LAMP stack and stage PrestaShop on Azure VM
+  hosts: prestashop
+  become: true
+
+  vars:
+    prestashop_version: "8.2.0"
+    prestashop_zip: "/tmp/prestashop.zip"
+
+  tasks:
+    - name: Update apt cache and install Apache + PHP extensions
+      apt:
+        update_cache: true
+        cache_valid_time: 3600
+        pkg:
+          - apache2
+          - unzip
+          - curl
+          - php
+          - libapache2-mod-php
+          - php-mysql
+          - php-curl
+          - php-dom
+          - php-fileinfo
+          - php-gd
+          - php-iconv
+          - php-intl
+          - php-mbstring
+          - php-xml
+          - php-zip
+          - php-bcmath
+          - php-soap
+
+    - name: Tune PHP limits for PrestaShop installer
+      lineinfile:
+        path: /etc/php/8.3/apache2/php.ini
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+      loop:
+        - { regexp: '^memory_limit\s*=', line: 'memory_limit = 512M' }
+        - { regexp: '^upload_max_filesize\s*=', line: 'upload_max_filesize = 64M' }
+        - { regexp: '^post_max_size\s*=', line: 'post_max_size = 64M' }
+        - { regexp: '^max_execution_time\s*=', line: 'max_execution_time = 300' }
+        - { regexp: '^allow_url_fopen\s*=', line: 'allow_url_fopen = On' }
+      notify: Restart apache2
+
+    - name: Enable Apache rewrite module
+      apache2_module:
+        name: rewrite
+        state: present
+      notify: Restart apache2
+
+    - name: Remove default Apache index.html
+      file:
+        path: /var/www/html/index.html
+        state: absent
+
+    - name: Download PrestaShop release archive
+      get_url:
+        url: "https://github.com/PrestaShop/PrestaShop/releases/download/{{ prestashop_version }}/prestashop_{{ prestashop_version }}.zip"
+        dest: "{{ prestashop_zip }}"
+        mode: "0644"
+
+    - name: Extract PrestaShop into /var/www/html
+      unarchive:
+        src: "{{ prestashop_zip }}"
+        dest: /var/www/html
+        remote_src: true
+        creates: /var/www/html/index.php
+
+    - name: Set ownership and permissions for Apache
+      file:
+        path: /var/www/html
+        owner: www-data
+        group: www-data
+        recurse: true
+
+    - name: Ensure Apache is started and enabled
+      service:
+        name: apache2
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart apache2
+      service:
+        name: apache2
+        state: restarted
